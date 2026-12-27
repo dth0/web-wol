@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Wake on LAN</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Wake on LAN</h1>
+  <button id="add" class="primary">Add machine</button>
+</header>
+<main>
+  <p id="message" role="status" hidden></p>
+  {{if .}}
+  <ul id="machines">
+    {{range .}}
+    <li data-id="{{.ID}}" data-name="{{.Name}}" data-mac="{{.MAC}}" data-broadcast="{{.Broadcast}}"
+        data-port="{{.Port}}" data-host="{{.Host}}" data-check_port="{{if .CheckPort}}{{.CheckPort}}{{end}}">
+      <div class="info">
+        <h2>{{.Name}}</h2>
+        <p class="details"><code>{{.MAC}}</code> via <code>{{.Broadcast}}:{{.Port}}</code></p>
+        <p class="status" aria-live="polite">{{if .Host}}Checking…{{else}}No online check{{end}}</p>
+      </div>
+      <div class="actions">
+        <button class="wake primary" aria-label="Wake {{.Name}}">Wake</button>
+        <button class="edit" aria-label="Edit {{.Name}}">Edit</button>
+        <button class="delete" aria-label="Delete {{.Name}}">Delete</button>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="empty">No machines yet. Add one to wake it from here.</p>
+  {{end}}
+</main>
+
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <form id="form">
+    <h2 id="dialog-title">Add machine</h2>
+    <label>Name <input name="name" required maxlength="100" autocomplete="off"></label>
+    <label>MAC address <input name="mac" required placeholder="aa:bb:cc:dd:ee:ff" autocomplete="off" spellcheck="false"></label>
+    <div class="pair">
+      <label>Broadcast address <input name="broadcast" required placeholder="192.168.1.255" autocomplete="off"></label>
+      <label>WoL port <input name="port" type="number" min="1" max="65535" placeholder="9"></label>
+    </div>
+    <fieldset>
+      <legend>Online check (optional)</legend>
+      <div class="pair">
+        <label>IP or hostname <input name="host" placeholder="192.168.1.10" autocomplete="off" spellcheck="false"></label>
+        <label>TCP port <input name="check_port" type="number" min="1" max="65535" placeholder="22"></label>
+      </div>
+    </fieldset>
+    <p id="form-error" class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" id="cancel">Cancel</button>
+      <button class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

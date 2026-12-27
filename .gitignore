@@ -32,3 +32,10 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Build output and local database
+/web-wol
+/bin/
+*.db
+*.db-shm
+*.db-wal
