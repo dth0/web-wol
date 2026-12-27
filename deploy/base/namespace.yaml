@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: web-wol
+  labels:
+    # hostNetwork is not allowed by the baseline level.
+    pod-security.kubernetes.io/enforce: privileged

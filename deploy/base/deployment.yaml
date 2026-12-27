@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-wol
+spec:
+  replicas: 1 # SQLite has a single writer
+  strategy:
+    type: Recreate # the host port and database cannot be shared
+  template:
+    spec:
+      # Broadcasts from the pod network never reach the LAN. This also exposes
+      # the port on the node's own IP, which is why the login is mandatory here.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web-wol
+          image: ghcr.io/dth0/web-wol
+          env:
+            - name: WOL_ADDR
+              value: ":8980"
+            - name: WOL_DB
+              value: /data/web-wol.db
+            # The pod does not start until this Secret exists.
+            - name: WOL_USERNAME
+              valueFrom:
+                secretKeyRef: {name: web-wol, key: username}
+            - name: WOL_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: web-wol, key: password}
+          ports:
+            - name: http
+              containerPort: 8980
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: web-wol

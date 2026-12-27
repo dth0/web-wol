@@ -39,3 +39,6 @@ go.work.sum
 *.db
 *.db-shm
 *.db-wal
+
+# Site-specific manifests (hostnames, issuers)
+/deploy/overlays/

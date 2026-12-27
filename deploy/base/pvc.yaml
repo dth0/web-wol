@@ -1,0 +1,11 @@
+# Uses the default StorageClass. SQLite needs a local or block volume; do not
+# use NFS. A node-local volume also ties the pod to the node it first runs on.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: web-wol
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 100Mi
