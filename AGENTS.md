@@ -24,7 +24,7 @@ so check changes to it in a browser.
 - `internal/wol`: builds and sends magic packets
 - `internal/store`: `Machine` validation and SQLite storage
 - `internal/status`: TCP online check
-- `internal/web`: JSON API, basic auth, and the embedded template and static files
+- `internal/web`: JSON API, login and sessions, and the embedded templates and static files
 - `deploy/base`: generic kustomize manifests
 - `deploy/overlays`: site-specific manifests, gitignored
 
@@ -34,7 +34,7 @@ so check changes to it in a browser.
 |---|---|---|
 | `WOL_ADDR` | `:8080` | The image and manifests use `:8980` |
 | `WOL_DB` | `web-wol.db` | The image and manifests use `/data/web-wol.db` |
-| `WOL_USERNAME`, `WOL_PASSWORD` | unset | Set both to enable basic auth, or neither |
+| `WOL_USERNAME`, `WOL_PASSWORD` | unset | Set both to require a login, or neither |
 
 ## Rules
 
@@ -60,6 +60,9 @@ so check changes to it in a browser.
   the host port cannot be shared.
 - Do not put the database on NFS.
 - `/healthz` must work without a login, because the probes use it.
+- Browsers log in on `/login` and get a session cookie. The API also accepts basic
+  auth for scripts, but must not send `WWW-Authenticate`: that brings back the
+  browser's own login prompt.
 
 ## Releasing an image
 

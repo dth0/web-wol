@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Log in - Wake on LAN</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="login">
+  <form method="post" action="/login">
+    <h1>Wake on LAN</h1>
+    <label>Username <input name="username" value="{{.Username}}" required autocomplete="username" autocapitalize="none" spellcheck="false" {{if not .Username}}autofocus{{end}}></label>
+    <label>Password <input name="password" type="password" required autocomplete="current-password" {{if .Username}}autofocus{{end}}></label>
+    {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+    <button class="primary">Log in</button>
+  </form>
+</main>
+</body>
+</html>

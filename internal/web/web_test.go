@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dth0/web-wol/internal/status"
 	"github.com/dth0/web-wol/internal/store"
@@ -91,21 +92,6 @@ func TestMachineLifecycle(t *testing.T) {
 	do(t, h, "GET", "/api/machines/abc/status", "", 404)
 }
 
-func TestAuth(t *testing.T) {
-	s := newServer(t)
-	s.Username, s.Password = "admin", "secret"
-	h := s.Handler()
-	creds := func(u, p string) func(*http.Request) {
-		return func(r *http.Request) { r.SetBasicAuth(u, p) }
-	}
-	do(t, h, "GET", "/healthz", "", 200)
-	do(t, h, "GET", "/", "", 401)
-	do(t, h, "POST", "/api/machines", nas, 401)
-	do(t, h, "GET", "/", "", 401, creds("admin", "wrong"))
-	do(t, h, "GET", "/", "", 401, creds("wrong", "secret"))
-	do(t, h, "GET", "/", "", 200, creds("admin", "secret"))
-}
-
 func TestCrossOriginRejected(t *testing.T) {
 	h := newServer(t).Handler()
 	site := func(v string) func(*http.Request) {
@@ -113,4 +99,92 @@ func TestCrossOriginRejected(t *testing.T) {
 	}
 	do(t, h, "POST", "/api/machines", nas, 403, site("cross-site"))
 	do(t, h, "POST", "/api/machines", nas, 201, site("same-origin"))
+}
+
+func TestAuth(t *testing.T) {
+	s := newServer(t)
+	s.Username, s.Password = "admin", "secret"
+	h := s.Handler()
+	send := func(method, path, body string, edit func(*http.Request)) *http.Response {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if edit != nil {
+			edit(r)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Result()
+	}
+	expect := func(res *http.Response, code int, location string) {
+		t.Helper()
+		if res.StatusCode != code || res.Header.Get("Location") != location {
+			t.Errorf("got %d to %q, want %d to %q", res.StatusCode, res.Header.Get("Location"), code, location)
+		}
+	}
+
+	// Without a session: the page redirects, and the API refuses without
+	// triggering the browser's own login prompt.
+	expect(send("GET", "/healthz", "", nil), 200, "")
+	expect(send("GET", "/static/style.css", "", nil), 200, "")
+	expect(send("GET", "/login", "", nil), 200, "")
+	expect(send("GET", "/", "", nil), 303, "/login")
+	res := send("POST", "/api/machines", nas, nil)
+	expect(res, 401, "")
+	if res.Header.Get("WWW-Authenticate") != "" {
+		t.Error("API asks for basic auth")
+	}
+	forged := &http.Cookie{Name: sessionCookie, Value: "forged"}
+	expect(send("GET", "/", "", func(r *http.Request) { r.AddCookie(forged) }), 303, "/login")
+
+	// Failed logins get no cookie.
+	for _, body := range []string{"username=admin&password=x", "username=x&password=secret", ""} {
+		res := send("POST", "/login", body, nil)
+		expect(res, 401, "")
+		if len(res.Cookies()) != 0 {
+			t.Errorf("login %q set a cookie", body)
+		}
+	}
+
+	res = send("POST", "/login", "username=admin&password=secret", func(r *http.Request) {
+		r.Header.Set("X-Forwarded-Proto", "https")
+	})
+	expect(res, 303, "/")
+	if len(res.Cookies()) != 1 {
+		t.Fatal("login did not set a cookie")
+	}
+	c := res.Cookies()[0]
+	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode {
+		t.Errorf("cookie flags: %+v", c)
+	}
+	session := func(r *http.Request) { r.AddCookie(c) }
+	expect(send("GET", "/", "", session), 200, "")
+	expect(send("GET", "/login", "", session), 303, "/")
+	expect(send("POST", "/api/machines", nas, session), 201, "")
+
+	// Logging out must end the session on the server, not just drop the cookie.
+	expect(send("POST", "/logout", "", session), 303, "/login")
+	expect(send("GET", "/api/machines", "", session), 401, "")
+
+	expired := s.sessions.create()
+	s.sessions.expires[expired] = time.Now().Add(-time.Second)
+	if s.sessions.valid(expired) {
+		t.Error("expired session accepted")
+	}
+
+	// Scripts can still use basic auth on the API, but not on the page.
+	basic := func(pass string) func(*http.Request) {
+		return func(r *http.Request) { r.SetBasicAuth("admin", pass) }
+	}
+	expect(send("GET", "/api/machines", "", basic("secret")), 200, "")
+	expect(send("GET", "/api/machines", "", basic("wrong")), 401, "")
+	expect(send("GET", "/", "", basic("secret")), 303, "/login")
+}
+
+func TestAuthDisabled(t *testing.T) {
+	h := newServer(t).Handler()
+	do(t, h, "GET", "/login", "", 303)
+	if page := do(t, h, "GET", "/", "", 200); strings.Contains(page, "Log out") {
+		t.Error("log out shown without a login")
+	}
 }

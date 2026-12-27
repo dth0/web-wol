@@ -3,6 +3,7 @@
 const REFRESH_MS = 30_000;
 const WAKE_POLL_MS = 3_000;
 const WAKE_TIMEOUT_MS = 180_000;
+const REQUEST_TIMEOUT_MS = 15_000;
 
 const $ = (selector) => document.querySelector(selector);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -10,12 +11,24 @@ const rows = [...document.querySelectorAll("#machines li")];
 const waking = new Set();
 
 async function api(method, path, body) {
-  const res = await fetch("/api/machines" + path, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : {},
-    body: body && JSON.stringify(body),
-  });
-  const text = await res.text();
+  let res, text;
+  try {
+    // An absolute URL, because fetch rejects relative ones when the page was
+    // opened with a login in its address (https://user:pass@host).
+    res = await fetch(`${location.origin}/api/machines${path}`, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    text = await res.text();
+  } catch (err) {
+    throw new Error(err.name === "TimeoutError" ? "The server did not respond in time" : "Could not reach the server");
+  }
+  if (res.status === 401) {
+    location.assign("/login");
+    throw new Error("Your session has ended. Log in again.");
+  }
   if (!res.ok) {
     let message = text;
     try { message = JSON.parse(text).error; } catch { /* not JSON */ }

@@ -12,13 +12,16 @@
 <body>
 <header>
   <h1>Wake on LAN</h1>
-  <button id="add" class="primary">Add machine</button>
+  <div class="actions">
+    <button id="add" class="primary">Add machine</button>
+    {{if .Login}}<form method="post" action="/logout"><button>Log out</button></form>{{end}}
+  </div>
 </header>
 <main>
   <p id="message" role="status" hidden></p>
-  {{if .}}
+  {{if .Machines}}
   <ul id="machines">
-    {{range .}}
+    {{range .Machines}}
     <li data-id="{{.ID}}" data-name="{{.Name}}" data-mac="{{.MAC}}" data-broadcast="{{.Broadcast}}"
         data-port="{{.Port}}" data-host="{{.Host}}" data-check_port="{{if .CheckPort}}{{.CheckPort}}{{end}}">
       <div class="info">

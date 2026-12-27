@@ -4,8 +4,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -15,6 +13,8 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/dth0/web-wol/internal/status"
 	"github.com/dth0/web-wol/internal/store"
@@ -24,7 +24,7 @@ import (
 //go:embed templates static
 var files embed.FS
 
-var index = template.Must(template.ParseFS(files, "templates/index.html"))
+var pages = template.Must(template.ParseFS(files, "templates/*.html"))
 
 // Server handles HTTP requests. Send and Check are fields so tests can replace them.
 type Server struct {
@@ -32,8 +32,10 @@ type Server struct {
 	Send  func(context.Context, net.HardwareAddr, netip.AddrPort) error
 	Check func(ctx context.Context, host string, port int) status.Status
 
-	// Basic auth is enabled when Username is not empty.
+	// A login is required when Username is not empty.
 	Username, Password string
+
+	sessions sessions
 }
 
 // New returns a Server that sends real packets and runs real checks.
@@ -44,7 +46,6 @@ func New(s *store.Store, username, password string) *Server {
 func (s *Server) Handler() http.Handler {
 	app := http.NewServeMux()
 	app.HandleFunc("GET /{$}", s.index)
-	app.Handle("GET /static/", http.FileServerFS(files))
 	app.HandleFunc("GET /api/machines", s.list)
 	app.HandleFunc("POST /api/machines", s.create)
 	app.HandleFunc("PUT /api/machines/{id}", s.update)
@@ -53,9 +54,13 @@ func (s *Server) Handler() http.Handler {
 	app.HandleFunc("GET /api/machines/{id}/status", s.status)
 
 	root := http.NewServeMux()
-	root.HandleFunc("GET /healthz", s.healthz) // no auth, for Kubernetes probes
-	root.Handle("/", http.NewCrossOriginProtection().Handler(s.auth(app)))
-	return headers(root)
+	root.HandleFunc("GET /healthz", s.healthz)            // no auth, for Kubernetes probes
+	root.Handle("GET /static/", http.FileServerFS(files)) // no auth, for the login page
+	root.HandleFunc("GET /login", s.loginForm)
+	root.HandleFunc("POST /login", s.login)
+	root.HandleFunc("POST /logout", s.logout)
+	root.Handle("/", s.auth(app))
+	return logRequests(headers(http.NewCrossOriginProtection().Handler(root)))
 }
 
 func headers(next http.Handler) http.Handler {
@@ -64,25 +69,6 @@ func headers(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", "no-cache")
-		next.ServeHTTP(w, r)
-	})
-}
-
-func (s *Server) auth(next http.Handler) http.Handler {
-	if s.Username == "" {
-		return next
-	}
-	same := func(a, b string) int {
-		x, y := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
-		return subtle.ConstantTimeCompare(x[:], y[:])
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, pass, _ := r.BasicAuth()
-		if same(user, s.Username)&same(pass, s.Password) != 1 {
-			w.Header().Set("WWW-Authenticate", `Basic realm="web-wol", charset="UTF-8"`)
-			writeError(w, http.StatusUnauthorized, "authentication required")
-			return
-		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -101,12 +87,21 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.render(w, r, http.StatusOK, "index.html", struct {
+		Machines []store.Machine
+		Login    bool
+	}{ms, s.authEnabled()})
+}
+
+func (s *Server) render(w http.ResponseWriter, r *http.Request, code int, page string, data any) {
 	var buf bytes.Buffer
-	if err := index.Execute(&buf, ms); err != nil {
+	if err := pages.ExecuteTemplate(&buf, page, data); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
 	buf.WriteTo(w)
 }
 
@@ -249,4 +244,31 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v)
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	code int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.code = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// logRequests logs every request that can change something, and any that fail
+// or are slow. Other requests are mostly probes and polling.
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{w, http.StatusOK}
+		next.ServeHTTP(sw, r)
+		took := time.Since(start)
+		if r.Method != http.MethodGet || sw.code >= 500 || took > 5*time.Second {
+			slog.Info("request", "method", r.Method, "path", strings.ToValidUTF8(r.URL.Path, "?"),
+				"status", sw.code, "took", took.Round(time.Millisecond), "remote", r.RemoteAddr)
+		}
+	})
 }

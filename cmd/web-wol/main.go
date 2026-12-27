@@ -4,7 +4,7 @@
 //
 //	WOL_ADDR      listen address (default ":8080")
 //	WOL_DB        SQLite database file (default "web-wol.db")
-//	WOL_USERNAME  with WOL_PASSWORD, enables basic auth
+//	WOL_USERNAME  with WOL_PASSWORD, requires a login
 //	WOL_PASSWORD
 package main
 

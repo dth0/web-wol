@@ -6,7 +6,7 @@ that stores its data in SQLite and is designed to run on Kubernetes.
 
 - Add, edit, delete and wake machines from a web page or a JSON API
 - Optional online check that shows when a machine has come up
-- Optional login with basic auth
+- Optional login page
 - Images for amd64 and arm64
 
 ## Run it locally
@@ -28,7 +28,7 @@ reach your LAN.
 ```bash
 podman run -d --name web-wol --network host -v web-wol:/data \
   -e WOL_USERNAME=admin -e WOL_PASSWORD=change-me \
-  ghcr.io/dth0/web-wol:0.1.0
+  ghcr.io/dth0/web-wol:0.2.0
 ```
 
 Open http://localhost:8980.
@@ -101,8 +101,11 @@ to it.
 | `WOL_USERNAME`, `WOL_PASSWORD` | unset | Set both to require a login |
 
 Without a login, anyone who can reach the app can use it.
+Sessions last 30 days and end when the app restarts.
 
 ## API
+
+Scripts can log in with basic auth, as in the examples below.
 
 | Method | Path | Action |
 |---|---|---|
